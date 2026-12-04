@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 Main8986
+Copyright (c) 2026 BP PLAYER contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,3 +19,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+注：本仓库的**源代码**采用 MIT 许可。
+
+但 `lib/arm64-v8a/` 下的预编译二进制（libmpv、FFmpeg 及其依赖）来自 mpv-android
+构建，属于 GPL / LGPL 范畴；把它们打进 APK 对外分发时，需要同时遵守 GPL 的
+源代码提供义务。详见 NOTICE.md。如果你只想发布自己的源码，可以删掉 `lib/`
+目录后用 ExoPlayer 单内核构建（见 README「Lite 构建」）。
