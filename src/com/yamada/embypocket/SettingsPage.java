@@ -111,6 +111,7 @@ public final class SettingsPage extends FrameLayout {
                 addRow(content,"heromute","预告片声音 · "+(HomePage.prefsTrailersMuted(activity)?"静音":"开启"),0xff9a6ac4,this::toggleTrailerMute);
             }
             addRow(content,"resumedepth","继续观看动效 · "+(HomePage.prefsResumeDepth(activity)?"立体卡片":"平滑滑动"),0xff9a6ac4,this::pickResumeDepth);
+            addRow(content,"librarydeck","媒体库动效 · "+(HomePage.prefsLibraryDeck(activity)?"立体堆叠":"平铺卡片"),0xff9a6ac4,this::pickLibraryDeck);
             addRow(content,"detailtrailer","详情页预告片 · "+(DetailActivity.detailTrailers(activity)?"开":"关"),0xff5b8fb8,this::toggleDetailTrailer);
             for(int i=0;i<SUB_KEYS.length;i++){
                 final int index=i;
@@ -837,6 +838,18 @@ public final class SettingsPage extends FrameLayout {
         } catch (Throwable t) {
             Toast.makeText(activity, "导入失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
         }
+    }
+
+    /** 媒体库：立体堆叠货架还是平铺卡片。 */
+    private void pickLibraryDeck(){
+        if(released)return;
+        final String[] names={"立体堆叠（一叠卡片，左右错位，拖动换张）","平铺卡片（16:9 横向滚动）"};
+        int checked=HomePage.prefsLibraryDeck(activity)?0:1;
+        GlassSheet.showSingleChoice(activity,"媒体库动效",null,names,checked,w->{
+            if(w<0||w>1)return;
+            HomePage.setPrefsLibraryDeck(activity,w==0);
+            build();
+        });
     }
 
     /** 继续观看：立体卡片（2.36.x 那版 3D 货架）还是平铺拖动。 */

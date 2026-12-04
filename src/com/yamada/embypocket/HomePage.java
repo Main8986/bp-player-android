@@ -561,6 +561,26 @@ final class HomePage extends ScrollView {
         }
         if(style.showLibraries&&!libraryItems.isEmpty()) {
             sections.addView(sectionTitle("媒体库"));
+            if(prefsLibraryDeck(c)&&style.animations&&"stack".equals(style.libraryMotion)) {
+                // 立体堆叠：卡片一叠，最近的一张在前，左右错位 + 抬起，拖动换张、松手回弹。
+                final LibraryDeck deck=new LibraryDeck(c);
+                libraryDeck=deck;
+                List<View> entries=new ArrayList<>();
+                for(int i=0;i<libraryItems.size();i++) {
+                    final int slot=i;
+                    final JSONObject library=libraryItems.get(i);
+                    final String deckId=library.optString("Id","");
+                    final String deckName=library.optString("Name","媒体库");
+                    HomeLibraryCard card=libraryCard(renderedServer,library);
+                    card.setOnClickListener(v -> deck.cardClicked(slot,
+                            () -> host.openLibrary(renderedServer.id,deckId,deckName)));
+                    entries.add(card);
+                }
+                deck.setCards(entries);
+                sections.addView(deck,new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,LinearLayout.LayoutParams.WRAP_CONTENT));
+            } else {
+            libraryDeck=null;
             HorizontalScrollView chipScroll=new HorizontalScrollView(c);
             chipScroll.setHorizontalScrollBarEnabled(false);
             chipScroll.setClipToPadding(false);
@@ -627,6 +647,7 @@ final class HomePage extends ScrollView {
             }
             sections.addView(chipScroll);
             libraryDeck=null;
+            }
         }
         if(style.showLibraryRows) {
             for(JSONObject library:libraryItems) {
@@ -638,6 +659,16 @@ final class HomePage extends ScrollView {
                 LinearLayout.LayoutParams.MATCH_PARENT,gap(22)));
         UiStyle.applyTree(sections,"home");
         ui.removeCallbacks(preloadOnce);preloadPending=false;requestPreload(0);
+    }
+
+    /** 媒体库：立体堆叠货架（2.36.x 那版）还是平铺卡片。 */
+    static boolean prefsLibraryDeck(android.content.Context c) {
+        return c.getSharedPreferences("player_prefs", android.content.Context.MODE_PRIVATE)
+                .getBoolean("library_deck", true);
+    }
+    static void setPrefsLibraryDeck(android.content.Context c, boolean on) {
+        c.getSharedPreferences("player_prefs", android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("library_deck", on).apply();
     }
 
     /** 继续观看的两种滑动手感：3D 立体卡片（2.36.x 那版）或平铺拖动。 */
