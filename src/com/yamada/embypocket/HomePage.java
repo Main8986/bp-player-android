@@ -640,10 +640,28 @@ final class HomePage extends ScrollView {
         ui.removeCallbacks(preloadOnce);preloadPending=false;requestPreload(0);
     }
 
+    /** 继续观看的两种滑动手感：3D 立体卡片（2.36.x 那版）或平铺拖动。 */
+    static boolean prefsResumeDepth(android.content.Context c) {
+        return c.getSharedPreferences("player_prefs", android.content.Context.MODE_PRIVATE)
+                .getBoolean("resume_depth", true);
+    }
+    static void setPrefsResumeDepth(android.content.Context c, boolean on) {
+        c.getSharedPreferences("player_prefs", android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("resume_depth", on).apply();
+    }
+
     private View resumeRailOf(final Server server,List<JSONObject> items) {
         Context c=host.ctx();
         int screen=c.getResources().getDisplayMetrics().widthPixels;
         int cardWidth=Math.max(Ui.dp(c,160),Math.min(Ui.dp(c,220),Math.round((screen-pagePad()*2)*.56f)));
+        if (prefsResumeDepth(c) && Theme.get().style.animations) {
+            // 立体货架：中间一张正面全尺寸，左右按距离绕 Y 轴侧立，松手吸附到最近一张。
+            ResumeRail rail=new ResumeRail(c);
+            List<View> cards=new ArrayList<>();
+            for (int i=0;i<items.size();i++) cards.add(resumeCard(server,items.get(i),cardWidth,rail));
+            rail.setCards(cards,cardWidth);
+            return rail;
+        }
         HorizontalScrollView sc=new HorizontalScrollView(c);
         sc.setHorizontalScrollBarEnabled(false);
         sc.setClipToPadding(false);
