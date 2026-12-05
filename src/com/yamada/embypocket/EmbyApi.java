@@ -423,6 +423,7 @@ public final class EmbyApi {
     static Server playbackServer(Server s) {
         if (s == null) return null;
         Server copy = new Server();
+        copy.userAgent = PlaybackUa.current();
         copy.id = s.id; copy.url = s.url; copy.username = s.username;
         copy.token = s.token; copy.userId = s.userId; copy.deviceId = s.deviceId;
         return copy;

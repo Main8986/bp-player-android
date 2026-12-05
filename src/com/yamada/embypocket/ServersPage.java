@@ -1029,7 +1029,7 @@ final class ServersPage extends ScrollView {
             target.username=user;String typed=fPass.getText().toString();
             target.password=typed.isEmpty()&&hadPassword?existing.password:typed;
             target.passwordStored=true;target.notes=notes.getText().toString().trim();
-            target.autoFailover=failover.isChecked();
+            target.autoFailover=failover.isChecked();target.userAgent=PlaybackUa.current();
             target.insecure=skipCert.isChecked();
             final String displayName=fName.getText().toString().trim();
             save.setEnabled(false);save.setText("登录中…");status.setVisibility(View.GONE);

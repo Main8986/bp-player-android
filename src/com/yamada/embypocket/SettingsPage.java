@@ -102,6 +102,7 @@ public final class SettingsPage extends FrameLayout {
             // The only place the default player is chosen: a pinned core applies to every new
             // playback, "自动" keeps following the device (mpv when bundled, else ExoPlayer).
             addRow(content,"player","首选播放器 · "+PlayerActivity.coreDefaultLabel(),Ui.ACCENT,this::pickDefaultPlayer);
+            addRow(content,"clientua","客户端 UA · "+PlaybackUa.label(activity),0xff5b8fb8,this::pickClientUa);
             addRow(content,"watched","看完判定 · "+PlayerActivity.watchLabel(),0xff4eaa73,this::pickWatchThreshold);
             // Core-agnostic: the preloaded bytes are served through the loopback proxy, so
             // whichever core is chosen (EXO or MPV) starts the next episode from disk.
@@ -112,6 +113,7 @@ public final class SettingsPage extends FrameLayout {
             }
             addRow(content,"resumedepth","继续观看动效 · "+(HomePage.prefsResumeDepth(activity)?"立体卡片":"平滑滑动"),0xff9a6ac4,this::pickResumeDepth);
             addRow(content,"librarydeck","媒体库动效 · "+(HomePage.prefsLibraryDeck(activity)?"立体堆叠":"平铺卡片"),0xff9a6ac4,this::pickLibraryDeck);
+            addRow(content,"trailerstrict","预告片匹配 · "+(TrailerPick.strictCjk(activity)?"严格（中文只用豆瓣）":"宽松（允许 YouTube 兜底）"),0xff9a6ac4,this::pickTrailerStrict);
             addRow(content,"detailtrailer","详情页预告片 · "+(DetailActivity.detailTrailers(activity)?"开":"关"),0xff5b8fb8,this::toggleDetailTrailer);
             for(int i=0;i<SUB_KEYS.length;i++){
                 final int index=i;
@@ -840,6 +842,18 @@ public final class SettingsPage extends FrameLayout {
         }
     }
 
+    /** 预告片：中文片找不到豆瓣预告时，是否允许退回 YouTube 搜索。 */
+    private void pickTrailerStrict(){
+        if(released)return;
+        final String[] names={"严格（推荐 · 中文只用豆瓣，搜不到就不播）","宽松（豆瓣没有时退回 YouTube 搜索）"};
+        int checked=TrailerPick.strictCjk(activity)?0:1;
+        GlassSheet.showSingleChoice(activity,"预告片匹配",null,names,checked,w->{
+            if(w<0||w>1)return;
+            TrailerPick.setStrictCjk(activity,w==0);
+            build();
+        });
+    }
+
     /** 媒体库：立体堆叠货架还是平铺卡片。 */
     private void pickLibraryDeck(){
         if(released)return;
@@ -1546,6 +1560,59 @@ public final class SettingsPage extends FrameLayout {
         row.setBackground(new RippleDrawable(ColorStateList.valueOf(Ui.alpha(Ui.TEXT,.08f)),Ui.round(Color.TRANSPARENT,0),Ui.round(Color.WHITE,0)));
         row.setOnClickListener(v->{if(!released){if(toggle==null)openPlayback();else toggle.performClick();}});
         shell.addView(row,new FrameLayout.LayoutParams(-1,dp(64)));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(64));lp.bottomMargin=dp(12);content.addView(shell,lp);
+    }
+    /** 客户端身份：预设 + 自定义 UA，改完对登录 / 取流 / 上报同时生效。 */
+    private void pickClientUa(){
+        if(released)return;
+        final String[] names=new String[PlaybackUa.NAMES.length];
+        for(int i=0;i<names.length;i++){
+            names[i]=PlaybackUa.NAMES[i];
+            if(i<PlaybackUa.VALUES.length && !PlaybackUa.VALUES[i].isEmpty()) names[i]+="  ·  "+PlaybackUa.VALUES[i];
+        }
+        final String[] shown=new String[names.length+1];
+        System.arraycopy(names,0,shown,0,names.length);
+        shown[names.length]="填写自定义 UA…";
+        int checked=PlaybackUa.selected(activity);
+        GlassSheet.showSingleChoice(activity,"客户端 UA",
+                "登录、取流、进度上报都会用这个身份。部分私服只放行白名单客户端。",
+                shown,checked,w->{
+            if(w<0)return;
+            if(w==names.length){ askCustomUa(); return; }
+            PlaybackUa.set(activity,w);
+            build();
+            Toast.makeText(activity,"客户端 UA 已切换",Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private void askCustomUa(){
+        final android.widget.EditText input=new android.widget.EditText(activity);
+        input.setText(PlaybackUa.custom(activity));
+        input.setSingleLine(true);
+        input.setHint("Hills/1.11.0 (android; 15)");
+        input.setTextSize(13);
+        input.setPadding(dp(14),dp(12),dp(14),dp(12));
+        input.setBackground(Ui.roundStroke(Ui.BG_ELEV,dp(14),1,Ui.alpha(Ui.TEXT,0.10f)));
+
+        LinearLayout box=new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20),dp(14),dp(20),dp(4));
+        TextView tip=text("格式：客户端名/版本号 (平台; 版本)，Client 名取斜杠前的部分",11,Ui.TEXT_DIM,false);
+        tip.setPadding(0,0,0,dp(8));
+        box.addView(tip);
+        box.addView(input,new LinearLayout.LayoutParams(-1,dp(48)));
+
+        new android.app.AlertDialog.Builder(activity,Ui.alertTheme(activity))
+                .setTitle("自定义客户端 UA")
+                .setView(box)
+                .setPositiveButton("保存",(d,w)->{
+                    String ua=input.getText().toString().trim();
+                    if(ua.isEmpty()){Toast.makeText(activity,"UA 不能为空",Toast.LENGTH_SHORT).show();return;}
+                    PlaybackUa.setCustom(activity,ua);
+                    build();
+                    Toast.makeText(activity,"已使用自定义 UA",Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("取消",null)
+                .show();
     }
     private void addRow(LinearLayout content,String key,String name,int color,RowAction action){
         Glass.Panel panel=panel();LinearLayout row=new LinearLayout(activity);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);

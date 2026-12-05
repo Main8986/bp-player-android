@@ -66,6 +66,7 @@ public class PlayerActivity extends Activity implements PlaybackBackend.Listener
     public static final String EXTRA_AUDIO_INDEX = "audio_stream_index";
     public static final String EXTRA_RUNTIME_TICKS = "runtime_ticks";
     private static final String EXTRA_REPORT_USER_ID = "report_user_id";
+    private static final String EXTRA_REPORT_USER_AGENT = "report_user_agent";
     private static final String EXTRA_REPORT_URL = "report_url";
     private static final String EXTRA_REPORT_DEVICE_ID = "report_device_id";
 
@@ -208,6 +209,7 @@ public class PlayerActivity extends Activity implements PlaybackBackend.Listener
             reportingAccount.id = serverId;
             reportingAccount.url = getIntent().getStringExtra(EXTRA_REPORT_URL);
             reportingAccount.userId = getIntent().getStringExtra(EXTRA_REPORT_USER_ID);
+            reportingAccount.userAgent = getIntent().getStringExtra(EXTRA_REPORT_USER_AGENT);
             reportingAccount.deviceId = getIntent().getStringExtra(EXTRA_REPORT_DEVICE_ID);
             // 固定身份：不再从 Intent 带入可伪装 UA
         } else {
@@ -3159,6 +3161,7 @@ private static final float[] SPEEDS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 
         i.putExtra(EXTRA_START_MS, startMs);
         i.putExtra(EXTRA_SERVER_ID, s == null ? "" : s.id);
         i.putExtra(EXTRA_REPORT_USER_ID, s == null ? "" : s.userId);
+        i.putExtra(EXTRA_REPORT_USER_AGENT, s == null ? "" : s.userAgent);
         i.putExtra(EXTRA_REPORT_URL, s == null ? "" : s.url);
         i.putExtra(EXTRA_REPORT_DEVICE_ID, s == null ? "" : (s.deviceId == null || s.deviceId.isEmpty()
                 ? EmbyApi.deviceId(s.url + s.username) : s.deviceId));

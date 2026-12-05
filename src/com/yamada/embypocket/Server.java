@@ -18,6 +18,8 @@ public class Server {
     public long tokenAt = 0;
     /** Hidden servers: excluded from the server list, search and aggregation. */
 public boolean vault = false;
+    /** 登录/播放时对外声明的 UA（伪装客户端）；空表示用默认标识。 */
+    public String userAgent = "";
     /** Skip TLS certificate validation for this server (expired / self-signed certs). */ public boolean insecure = false;
     public String userId = "";
     public String serverId = "";
@@ -86,6 +88,7 @@ public boolean vault = false;
             o.put("token", token);
         o.put("token_at", tokenAt);
         o.put("vault", vault);
+        o.put("user_agent", userAgent);
         o.put("insecure", insecure);
             o.put("user_id", userId);
             o.put("server_id", serverId);
@@ -123,6 +126,7 @@ public boolean vault = false;
         s.token = o.optString("token", "");
         s.tokenAt = o.optLong("token_at", 0);
         s.vault = o.optBoolean("vault", false);
+        s.userAgent = o.optString("user_agent", "");
         s.insecure = o.optBoolean("insecure", false);
         s.userId = o.optString("user_id", o.optString("userId", ""));
         s.serverId = o.optString("server_id", "");

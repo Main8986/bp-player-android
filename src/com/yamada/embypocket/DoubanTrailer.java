@@ -50,12 +50,19 @@ final class DoubanTrailer {
      * Returns a playable trailer URL for this title, or "" when nothing usable was found.
      * Blocking: call from a worker thread.
      */
-    static String find(Context c, String title) {
+    static String find(Context c, String title) { return find(c, title, 0); }
+
+    /**
+     * @param year 片源年份；>0 时优先挑豆瓣里同年的条目。
+     *             同名但不同年（剧版 vs 电影版）是最常见的配错来源。
+     */
+    static String find(Context c, String title, int year) {
         String name = normalize(title);
         if (name.isEmpty()) return "";
 
-        String cached = prefs(c).getString("url|" + name, "");
-        long at = prefs(c).getLong("at|" + name, 0);
+        String cacheName = year > 0 ? name + "#" + year : name;
+        String cached = prefs(c).getString("url|" + cacheName, "");
+        long at = prefs(c).getLong("at|" + cacheName, 0);
         // Douban's video URLs carry a short-lived token, so keep them only briefly.
         if (!cached.isEmpty() && System.currentTimeMillis() - at < 30L * 60_000L) return cached;
         // A miss is cached briefly: re-asking for the same title on every swipe is what made
@@ -76,7 +83,7 @@ final class DoubanTrailer {
         final Context app = c.getApplicationContext();
         for (final String query : candidates) {
             done.submit(() -> {
-                String sid = subjectId(app, query);
+                String sid = subjectId(app, query, year);
                 return sid.isEmpty() ? "" : firstVideo(sid);
             });
         }
@@ -120,8 +127,8 @@ final class DoubanTrailer {
     }
 
     /** Title -> subject id. Cached for a week: a show does not change its Douban entry. */
-    private static String subjectId(Context c, String name) throws Exception {
-        String key = "sid|" + name;
+    private static String subjectId(Context c, String name, int year) throws Exception {
+        String key = "sid|" + name + (year > 0 ? "#" + year : "");
         String cached = prefs(c).getString(key, "");
         long at = prefs(c).getLong(key + "|at", 0);
         if (!cached.isEmpty() && System.currentTimeMillis() - at < 7L * 86_400_000L) return cached;
@@ -131,7 +138,8 @@ final class DoubanTrailer {
         if (body == null || body.trim().isEmpty()) return "";
         JSONArray list = new JSONArray(body);
         String best = "";
-        for (int i = 0; i < list.length() && best.isEmpty(); i++) {
+        String fallback = "";
+        for (int i = 0; i < list.length(); i++) {
             JSONObject row = list.optJSONObject(i);
             if (row == null) continue;
             String type = row.optString("type", "");
@@ -146,12 +154,22 @@ final class DoubanTrailer {
             if (at2 < 0) continue;
             String rest = url.substring(at2 + 8);
             int slash = rest.indexOf('/');
-            if (slash > 0) best = rest.substring(0, slash);
+            if (slash <= 0) continue;
+            String sid = rest.substring(0, slash);
+            // 同名不同年：优先同年的条目（电影 2018 vs 剧集 2009）
+            int rowYear = parseInt(row.optString("year", ""), 0);
+            if (year > 0 && rowYear == year) { best = sid; break; }
+            if (fallback.isEmpty()) fallback = sid;
         }
+        if (best.isEmpty()) best = fallback;
         if (!best.isEmpty()) {
             prefs(c).edit().putString(key, best).putLong(key + "|at", System.currentTimeMillis()).apply();
         }
         return best;
+    }
+
+    private static int parseInt(String text, int fallback) {
+        try { return Integer.parseInt(text.trim()); } catch (Throwable t) { return fallback; }
     }
 
     /** 条目名与片名比对：去标点后整串包含，或拉丁文至少一半词命中。 */
@@ -177,23 +195,130 @@ final class DoubanTrailer {
     }
 
     /** Subject id -> first trailer that is an actual video file rather than a page. */
+    /**
+     * 没有预告片时的兜底：从豆瓣同一个条目里挑「主题曲 / 片头曲 / MV」那条视频。
+     * 中文剧集常常不挂预告，但会挂主题曲 MV，画面质感比 YouTube 二手搬运靠谱。
+     */
+    static String findTheme(Context c, String title, int year) {
+        String name = normalize(title);
+        if (name.isEmpty()) return "";
+        String cacheKey = "theme|" + name + (year > 0 ? "#" + year : "");
+        long at = prefs(c).getLong(cacheKey + "|at", 0);
+        String cached = prefs(c).getString(cacheKey, "");
+        if (!cached.isEmpty() && System.currentTimeMillis() - at < 30L * 60_000L) return cached;
+
+        String sid = "";
+        for (String query : queries(name)) {
+            try {
+                sid = subjectId(c, query, year);
+            } catch (Throwable ignored) {
+                sid = "";
+            }
+            if (!sid.isEmpty()) break;
+        }
+        if (sid.isEmpty()) return "";
+        String url = "";
+        try {
+            url = themeVideo(sid);
+        } catch (Throwable ignored) {
+            url = "";
+        }
+        if (!url.isEmpty()) {
+            prefs(c).edit().putString(cacheKey, url)
+                    .putLong(cacheKey + "|at", System.currentTimeMillis()).apply();
+        }
+        return url;
+    }
+
+    /** 只认标题里带主题曲/片头曲/片尾曲/MV 的条目。 */
+    private static String themeVideo(String subjectId) throws Exception {
+        String body = fetch("https://m.douban.com/rexxar/api/v2/movie/" + subjectId
+                + "/trailers?for_mobile=1", REFERER);
+        if (body == null || body.trim().isEmpty()) return "";
+        String alt = fetch("https://m.douban.com/rexxar/api/v2/tv/" + subjectId
+                + "/trailers?for_mobile=1", REFERER);
+        String best = themeFrom(body);
+        if (best.isEmpty()) best = themeFrom(alt);
+        return best;
+    }
+
+    private static String themeFrom(String body) {
+        if (body == null || body.isEmpty()) return "";
+        try {
+            JSONArray trailers = new JSONObject(body).optJSONArray("trailers");
+            if (trailers == null) return "";
+            String best = "";
+            int bestScore = Integer.MIN_VALUE;
+            for (int i = 0; i < trailers.length(); i++) {
+                JSONObject row = trailers.optJSONObject(i);
+                if (row == null) continue;
+                String name = row.optString("title", "");
+                boolean theme = name.contains("主题曲") || name.contains("片头曲")
+                        || name.contains("片尾曲") || name.contains("MV")
+                        || name.contains("插曲") || name.contains("OP")
+                        || name.contains("ED");
+                if (!theme) continue;
+                String video = row.optString("video_url", "");
+                if (video.isEmpty()) video = row.optString("url", "");
+                String lower = video.toLowerCase(Locale.ROOT);
+                if (!(lower.contains(".mp4") || lower.contains(".m3u8") || lower.contains(".m4v"))) continue;
+                int score = 10 - i;
+                if (name.contains("片头曲") || name.contains("主题曲")) score += 4;
+                if (score > bestScore) { bestScore = score; best = video; }
+            }
+            return best;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     private static String firstVideo(String subjectId) throws Exception {
         String body = fetch("https://m.douban.com/rexxar/api/v2/movie/" + subjectId
                 + "/trailers?for_mobile=1", REFERER);
         if (body == null || body.trim().isEmpty()) return "";
         JSONObject json = new JSONObject(body);
         JSONArray trailers = json.optJSONArray("trailers");
-        for (int i = 0; trailers != null && i < trailers.length(); i++) {
+        if (trailers == null) return "";
+        // 豆瓣一个条目下会同时挂「预告片 / 花絮 / MV / 特辑 / 片段」，原来取第一条，
+        // 经常拿到花絮或主题曲 MV。这里按标题挑，真正的预告片优先。
+        String best = "";
+        int bestScore = Integer.MIN_VALUE;
+        for (int i = 0; i < trailers.length(); i++) {
             JSONObject row = trailers.optJSONObject(i);
             if (row == null) continue;
             String video = row.optString("video_url", "");
             if (video.isEmpty()) video = row.optString("url", "");
             String lower = video.toLowerCase(Locale.ROOT);
-            if (lower.contains(".mp4") || lower.contains(".m3u8") || lower.contains(".m4v")) {
-                return video;
-            }
+            if (!(lower.contains(".mp4") || lower.contains(".m3u8") || lower.contains(".m4v"))) continue;
+            String name = row.optString("title", "");
+            String runtime = row.optString("runtime", "");
+            int score = 20 - i;                       // 靠前的略优
+            if (name.contains("预告")) score += 10;    // 明确是预告片
+            if (name.contains("终极") || name.contains("正式")) score += 2;
+            if (name.contains("特辑") || name.contains("花絮") || name.contains("幕后")
+                    || name.contains("访谈") || name.contains("发布会")) score -= 15;
+            if (name.contains("MV") || name.contains("主题曲") || name.contains("插曲")
+                    || name.contains("片尾曲")) score -= 12;
+            if (name.contains("片段")) score -= 8;
+            score += runtimeScore(runtime);
+            if (score > bestScore) { bestScore = score; best = video; }
         }
-        return "";
+        return bestScore >= 0 ? best : "";
+    }
+
+    /** 预告片一般在 20 秒到 4 分钟之间；太短是花的、太长是花絮/正片。 */
+    private static int runtimeScore(String runtime) {
+        if (runtime == null || runtime.isEmpty()) return 0;
+        try {
+            int seconds = 0;
+            for (String part : runtime.split(":")) seconds = seconds * 60 + Integer.parseInt(part.trim());
+            if (seconds >= 20 && seconds <= 240) return 6;
+            if (seconds > 240 && seconds <= 360) return -2;
+            if (seconds < 20) return -6;
+            return -4;
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
     private static String fetch(String url, String referer) throws Exception {

@@ -38,15 +38,18 @@ final class YouTubeTrailer {
     }
 
     /** Returns a watch URL for the best match, or "" when the search came back empty. */
-    static String find(Context c, String title) {
+    static String find(Context c, String title) { return find(c, title, 0); }
+
+    /** @param year 片源年份；老片（2015 前）必须出现官方信号才认，避免二手搬运。 */
+    static String find(Context c, String title, int year) {
         String name = clean(title);
         if (name.isEmpty()) return "";
 
-        String cached = prefs(c).getString("id|" + name, "");
-        long at = prefs(c).getLong("at|" + name, 0);
+        String cached = prefs(c).getString("id|v3|" + name, "");
+        long at = prefs(c).getLong("at|v3|" + name, 0);
         // A video id does not expire; only the negative result is worth retrying soon.
         if (!cached.isEmpty()) return "https://www.youtube.com/watch?v=" + cached;
-        long miss = prefs(c).getLong("miss|" + name, 0);
+        long miss = prefs(c).getLong("miss|v3|" + name, 0);
         if (miss > 0 && System.currentTimeMillis() - miss < 30L * 60_000L) return "";
 
         String id = "";
@@ -55,17 +58,83 @@ final class YouTubeTrailer {
         for (String query : new String[]{
                 name + " 官方预告片", name + " 正式预告", name + " official trailer",
                 name + " 预告片", name + " trailer"}) {
-            id = search(c, query, name);
+            id = search(c, query, name, year);
             if (!id.isEmpty()) break;
         }
         if (id.isEmpty()) {
-            prefs(c).edit().putLong("miss|" + name, System.currentTimeMillis()).apply();
+            prefs(c).edit().putLong("miss|v3|" + name, System.currentTimeMillis()).apply();
             return "";
         }
-        prefs(c).edit().putString("id|" + name, id)
-                .putLong("at|" + name, System.currentTimeMillis())
-                .remove("miss|" + name).apply();
+        prefs(c).edit().putString("id|v3|" + name, id)
+                .putLong("at|v3|" + name, System.currentTimeMillis())
+                .remove("miss|v3|" + name).apply();
         return "https://www.youtube.com/watch?v=" + id;
+    }
+
+    /**
+     * 没有预告片时的兜底：搜「片名 片头曲 / 主题曲 / OP」，挑一条像样的 MV。
+     * 保留搬运号过滤，但允许非官方频道——主题曲的官方源本来就少。
+     */
+    static String findTheme(Context c, String title, int year) {
+        String name = clean(title);
+        if (name.isEmpty()) return "";
+        String cacheKey = "theme|v1|" + name;
+        String cached = prefs(c).getString(cacheKey, "");
+        if (!cached.isEmpty()) return "https://www.youtube.com/watch?v=" + cached;
+        String id = "";
+        for (String query : new String[]{name + " 片头曲", name + " 主题曲", name + " OP",
+                name + " 片尾曲", name + " 主题歌"}) {
+            id = searchMusic(c, query, name);
+            if (!id.isEmpty()) break;
+        }
+        if (id.isEmpty()) return "";
+        prefs(c).edit().putString(cacheKey, id).apply();
+        return "https://www.youtube.com/watch?v=" + id;
+    }
+
+    private static String searchMusic(Context c, String query, String title) {
+        try {
+            String url = "https://www.youtube.com/results?search_query="
+                    + URLEncoder.encode(query, "UTF-8") + "&hl=zh&gl=CN";
+            String html = fetch(url);
+            if (html.isEmpty()) return "";
+            int start = html.indexOf("ytInitialData");
+            if (start < 0) return "";
+            int open = html.indexOf('{', start);
+            int end = html.indexOf(";</script>", open);
+            if (open < 0 || end < 0) return "";
+            JSONObject data = new JSONObject(html.substring(open, end));
+            List<String[]> found = new ArrayList<>();
+            collect(data, found);
+            if (found.isEmpty()) return "";
+
+            String best = "";
+            int bestScore = Integer.MIN_VALUE;
+            for (int i = 0; i < found.size() && i < 20; i++) {
+                String id = found.get(i)[0];
+                String name = found.get(i)[1];
+                String length = found.get(i)[2];
+                String channel = found.get(i).length > 3 ? found.get(i)[3] : "";
+                String lower = name.toLowerCase(Locale.ROOT);
+                String chan = channel.toLowerCase(Locale.ROOT);
+                if (isCommentary(lower) || isCommentary(chan)) continue;
+                if (isAggregator(chan) || isAggregator(lower)) continue;
+                // 必须是音乐类：标题里出现片头曲/主题曲/OP/ED/MV 等
+                boolean music = lower.contains("片头曲") || lower.contains("片头")
+                        || lower.contains("主题曲") || lower.contains("主题歌")
+                        || lower.contains("片尾曲") || lower.contains("op")
+                        || lower.contains("mv") || lower.contains("ed");
+                if (!music) continue;
+                if (!namesMatch(name, channel, title)) continue;
+                int score = 10 - i;
+                if (lower.contains("片头曲") || lower.contains("主题曲")) score += 3;
+                score += lengthScore(length);
+                if (score > bestScore) { bestScore = score; best = id; }
+            }
+            return bestScore >= MIN_CONFIDENCE - 4 ? best : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     private static String clean(String title) {
@@ -76,7 +145,7 @@ final class YouTubeTrailer {
                 .replaceAll("\\s+", " ").trim();
     }
 
-    private static String search(Context c, String query, String title) {
+    private static String search(Context c, String query, String title, int year) {
         try {
             String url = "https://www.youtube.com/results?search_query="
                     + URLEncoder.encode(query, "UTF-8") + "&hl=zh&gl=CN";
@@ -114,11 +183,21 @@ final class YouTubeTrailer {
                 // 结果经常把同名但不同的片子、甚至同名的其他综艺当成预告片。
                 if (!namesMatch(name, channel, title)) continue;
 
+                // 搬运号、剪辑号、合集号一律不认：它们的标题里常挂着正确的片名，
+                // 内容却是另一部片子的预告（带优酷/爱奇艺水印那种）。
+                if (isAggregator(chan) || isAggregator(lower)) continue;
+
+                boolean official = lower.contains("官方") || lower.contains("official")
+                        || lower.contains("正式") || chan.contains("官方")
+                        || chan.contains("official") || isStudioChannel(chan);
+                // 老片子（2015 年前）在网上几乎没有正版预告，能搜到的多是二次搬运，
+                // 没有官方信号就不放，宁可没预告也别播错的。
+                if (year > 0 && year < 2015 && !official) continue;
+
                 int score = -i;                       // prefer earlier results
                 score += 5;
                 if (lower.contains("teaser") || lower.contains("先导")) score -= 1;
-                if (lower.contains("官方") || lower.contains("official")
-                        || chan.contains("official") || chan.contains("官方")) score += 5;
+                if (official) score += 5;
                 if (isStudioChannel(chan)) score += 3;
                 if (norm(name).startsWith(norm(title))) score += 3;   // 标题以片名开头
                 if (!lower.contains(norm(title).isEmpty() ? "" : title.toLowerCase(Locale.ROOT))) score -= 1;
@@ -135,6 +214,16 @@ final class YouTubeTrailer {
     }
 
     /** Words that mark commentary, reviews, reactions, edits and recaps. */
+    /** 二次搬运 / 剪辑 / 合集频道，标题对但内容不可信。 */
+    private static boolean isAggregator(String text) {
+        if (text == null || text.isEmpty()) return false;
+        for (String word : new String[]{"剪辑", "搬运", "合集", "影视大全", "影视精选", "片花集",
+                "compilation", "mix", "edits", "clips"}) {
+            if (text.contains(word)) return true;
+        }
+        return false;
+    }
+
     private static boolean isCommentary(String text) {
         if (text == null || text.isEmpty()) return false;
         for (String word : new String[]{
@@ -197,7 +286,7 @@ final class YouTubeTrailer {
      * 片名匹配：CJK 整串出现即可；拉丁文要求至少一半的词（长度 >=3）出现，
      * 且标题里不能出现「另一季」这种明显不同的季号。
      */
-    private static boolean namesMatch(String videoTitle, String channel, String wanted) {
+    static boolean namesMatch(String videoTitle, String channel, String wanted) {
         String want = norm(wanted);
         if (want.isEmpty()) return false;
         String haystack = norm(videoTitle) + "|" + norm(channel);

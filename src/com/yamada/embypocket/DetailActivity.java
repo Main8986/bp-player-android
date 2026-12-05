@@ -312,6 +312,33 @@ public class DetailActivity extends Activity {
     }
 
     /** Looks the clip up in the background, then fades it in over the artwork. */
+    private TextView trailerSourceChip;
+
+    /** 在 hero 左下角常驻一行小字，标明当前预告片的来源，便于排查配错。 */
+    private void showTrailerSource(String text) {
+        if (text == null || text.isEmpty()) {
+            if (trailerSourceChip != null) trailerSourceChip.setVisibility(View.GONE);
+            return;
+        }
+        if (trailerSourceChip == null) {
+            TextView chip = new TextView(this);
+            chip.setTextSize(10.5f);
+            chip.setTextColor(0xE6FFFFFF);
+            chip.setIncludeFontPadding(false);
+            chip.setPadding(dp(7), dp(3), dp(7), dp(3));
+            chip.setBackground(Ui.round(0xA6000000, dp(6)));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2);
+            lp.gravity = Gravity.BOTTOM | Gravity.START;
+            lp.leftMargin = dp(14);
+            lp.bottomMargin = dp(10);
+            if (root != null) root.addView(chip, lp);
+            UiStyle.protect(chip);
+            trailerSourceChip = chip;
+        }
+        trailerSourceChip.setText(text);
+        trailerSourceChip.setVisibility(View.VISIBLE);
+    }
+
     private void startHeroTrailer(final Server server, final String itemId, final String name) {
         if (heroTrailer == null || !detailTrailers(this) || name == null || name.isEmpty()) return;
         if (name.equals(heroTrailerTitle)) return;
@@ -322,8 +349,16 @@ public class DetailActivity extends Activity {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || heroTrailer == null) return;
                 if (!title.equals(heroTrailerTitle)) return;
-                android.util.Log.i("EP_DETAIL", "trailer for \"" + title + "\": "
-                        + (url.isEmpty() ? "(none)" : url));
+                android.util.Log.i("EP_DETAIL", "trailer[" + TrailerPick.lastSource + "] for \""
+                        + title + "\": " + (url.isEmpty() ? "(none)" : url));
+                if (!url.isEmpty()) {
+                    // 常驻小字：来源 + 主机名，截图就能看出是哪条在播
+                    String host = TrailerPick.hostOf(url);
+                    showTrailerSource("预告 · " + TrailerPick.lastSource
+                            + (host.isEmpty() ? "" : " · " + host));
+                } else {
+                    showTrailerSource("");
+                }
                 if (url.isEmpty()) return;
                 heroTrailer.setMuted(false);     // detail page plays with sound, like the carousel
                 String id = HeroPager.youtubeIdOf(url);
