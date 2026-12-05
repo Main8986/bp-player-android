@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.YellowGoose.BaiPiao"
-    android:versionCode="356"
-    android:versionName="2.71.12-uasettings">
+    android:versionCode="357"
+    android:versionName="2.71.13-uadevice">
 
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>

@@ -102,7 +102,7 @@ public final class SettingsPage extends FrameLayout {
             // The only place the default player is chosen: a pinned core applies to every new
             // playback, "自动" keeps following the device (mpv when bundled, else ExoPlayer).
             addRow(content,"player","首选播放器 · "+PlayerActivity.coreDefaultLabel(),Ui.ACCENT,this::pickDefaultPlayer);
-            addRow(content,"clientua","客户端 UA · "+PlaybackUa.label(activity),0xff5b8fb8,this::pickClientUa);
+            addRow(content,"clientua","客户端 UA · "+PlaybackUa.label(activity)+" · "+PlaybackUa.deviceModel(),0xff5b8fb8,this::pickClientUa);
             addRow(content,"watched","看完判定 · "+PlayerActivity.watchLabel(),0xff4eaa73,this::pickWatchThreshold);
             // Core-agnostic: the preloaded bytes are served through the loopback proxy, so
             // whichever core is chosen (EXO or MPV) starts the next episode from disk.
@@ -1567,7 +1567,7 @@ public final class SettingsPage extends FrameLayout {
         final String[] names=new String[PlaybackUa.NAMES.length];
         for(int i=0;i<names.length;i++){
             names[i]=PlaybackUa.NAMES[i];
-            if(i<PlaybackUa.VALUES.length && !PlaybackUa.VALUES[i].isEmpty()) names[i]+="  ·  "+PlaybackUa.VALUES[i];
+            if(i<PlaybackUa.CLIENTS.length) names[i]+="  ·  "+PlaybackUa.CLIENTS[i]+" "+PlaybackUa.VERSIONS[i];
         }
         final String[] shown=new String[names.length+1];
         System.arraycopy(names,0,shown,0,names.length);

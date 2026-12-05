@@ -2,32 +2,47 @@ package com.yamada.embypocket;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 
 /**
- * 对外声明的客户端身份（User-Agent + X-Emby-Authorization 里的 Client/Device/Version）。
+ * 对外声明的客户端身份（User-Agent + X-Emby-Authorization 的 Client / Device / Version）。
  *
- * 有些私服只放行白名单里的播放器，所以这里允许在设置里直接切一个预设，
- * 或者填一串自定义 UA。改完对登录、取流、上报三处同时生效。
+ * 有些私服只放行白名单里的播放器，所以允许在设置里切预设或填自定义 UA。
+ * 真机型号与系统版本会填进 UA 的括号里（`Hills/1.11.0 (PKG110; 35)`），
+ * 服务器面板上看到的「登录设备」也就是这台机器的型号，和官方客户端一致。
  */
 public final class PlaybackUa {
 
+    /** 预设客户端名 + 版本；UA 模板里的 %s 分别是型号和系统版本。 */
     static final String[] NAMES = {"默认 BP", "Hills", "SenPlayer", "CapyPlayer", "自定义"};
-    static final String[] VALUES = {
-            "BaiPiaoPlayer/1.0.0 (Android; Emby)",
-            "Hills/1.11.0 (android; 15)",
-            "SenPlayer/1.0.0 (Android)",
-            "CapyPlayer/1.1.8 (Android)",
-            ""                      // 自定义：用存下来的字符串
-    };
     static final String[] CLIENTS = {"BaiPiaoPlayer", "Hills", "SenPlayer", "CapyPlayer", "BaiPiaoPlayer"};
-    static final String[] DEVICES = {"Android", "Android", "Android", "Android", "Android"};
-    static final String[] VERSIONS = {"1.0.0", "1.11.0", "1.0.0", "1.1.8", "1.0.0"};
+    static final String[] VERSIONS = {"1.0.0", "1.11.0", "1.0.0", "1.1.9", "1.0.0"};
+    /** 每个预设的 UA 模板；{d} = 设备型号（不带系统版本）。 */
+    private static final String[] TEMPLATES = {
+            "BaiPiaoPlayer/1.0.0 ({d})",
+            "Hills/1.11.0 ({d})",
+            "SenPlayer/1.0.0 ({d})",
+            "CapyPlayer/1.1.9 ({d})",
+            ""
+    };
 
     private static final String PREFS = "playback_ua";
     private static final String KEY_CHOICE = "choice";
     private static final String KEY_CUSTOM = "custom";
 
     private PlaybackUa() {}
+
+    /** 设备型号：真机返回 PKG110 这类代号，没有时退回 "Android"。 */
+    public static String deviceModel() {
+        String model = Build.MODEL == null ? "" : Build.MODEL.trim();
+        if (model.isEmpty() || "unknown".equalsIgnoreCase(model)) return "Android";
+        return model;
+    }
+
+    /** 系统版本号，例如 35（Android 15）。 */
+    public static int sdkInt() {
+        return Build.VERSION.SDK_INT;
+    }
 
     private static SharedPreferences prefs(Context c) {
         Context ctx = c == null ? PocketApp.ctx() : c;
@@ -41,10 +56,14 @@ public final class PlaybackUa {
         return Math.max(0, Math.min(NAMES.length - 1, v));
     }
 
-    /** 自定义 UA 的原文（只在选择「自定义」时生效）。 */
     public static String custom(Context c) {
         SharedPreferences p = prefs(c);
         return p == null ? "" : p.getString(KEY_CUSTOM, "");
+    }
+
+    /** 把模板里的 {d} 换成真机型号（{s} 保留兼容，不再默认写入）。 */
+    private static String fill(String template) {
+        return template.replace("{d}", deviceModel()).replace("{s}", "");
     }
 
     /** 当前真正发给服务器的 UA。 */
@@ -52,18 +71,19 @@ public final class PlaybackUa {
         int i = selected(c);
         if (i == NAMES.length - 1) {
             String custom = custom(c).trim();
-            return custom.isEmpty() ? VALUES[0] : custom;
+            if (custom.isEmpty()) return fill(TEMPLATES[0]);
+            // 自定义里也支持 {d} 占位符，例如 "X/1.0 ({d})"
+            return fill(custom);
         }
-        return VALUES[i];
+        return fill(TEMPLATES[i]);
     }
 
-    /** 兼容旧调用点。 */
     public static String current() {
         Context c = PocketApp.ctx();
-        return c == null ? VALUES[0] : value(c);
+        return c == null ? fill(TEMPLATES[0]) : value(c);
     }
 
-    /** Client 名：自定义时取 UA 的第一段（`Hills/1.11.0 (...)` → `Hills`）。 */
+    /** Client 名：自定义时取 UA 第一段（`Hills/1.11.0 (...)` → `Hills`）。 */
     static String client() { return clientFor(PocketApp.ctx()); }
 
     static String clientFor(Context c) {
@@ -79,14 +99,15 @@ public final class PlaybackUa {
         return token.isEmpty() ? "BaiPiaoPlayer" : token;
     }
 
-    static String device() { return DEVICES[selected(PocketApp.ctx())]; }
+    /** 设备字段：用真实型号，服务器后台「登录设备」显示的就是它。 */
+    static String device() { return deviceModel(); }
+
+    static String deviceFor(Context c) { return deviceModel(); }
 
     static String version() {
         int i = selected(PocketApp.ctx());
         if (i != NAMES.length - 1) return VERSIONS[i];
-        // 自定义时尽力从 `Name/1.2.3` 里取版本号
-        Context c = PocketApp.ctx();
-        String v = value(c);
+        String v = value(PocketApp.ctx());
         int slash = v.indexOf('/');
         if (slash < 0) return "1.0.0";
         int end = slash + 1;
@@ -101,7 +122,6 @@ public final class PlaybackUa {
         p.edit().putInt(KEY_CHOICE, Math.max(0, Math.min(NAMES.length - 1, index))).apply();
     }
 
-    /** 选择「自定义」并写入 UA 原文。 */
     public static void setCustom(Context c, String ua) {
         SharedPreferences p = prefs(c);
         if (p == null) return;
@@ -109,12 +129,18 @@ public final class PlaybackUa {
                 .putString(KEY_CUSTOM, ua == null ? "" : ua.trim()).apply();
     }
 
-    /** 设置页显示用：当前身份的可读描述。 */
+    /** 设置页副标题用：`CapyPlayer 1.1.9 · PKG110`。 */
+    static String summary(Context c) {
+        String ua = value(c);
+        return (clientFor(c) + " " + version() + " · " + deviceModel()).trim()
+                + (ua.isEmpty() ? "" : "");
+    }
+
     static String label(Context c) {
         int i = selected(c);
         if (i == NAMES.length - 1) {
             String custom = custom(c).trim();
-            return custom.isEmpty() ? "自定义（未填）" : custom;
+            return custom.isEmpty() ? "自定义（未填）" : clientFor(c) + " " + version();
         }
         return NAMES[i];
     }
